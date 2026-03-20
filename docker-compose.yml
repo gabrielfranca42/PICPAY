@@ -1,0 +1,65 @@
+# docker-compose.yml
+name: picpay-simplificado-env
+
+services:
+  # ============================================================================
+  # SERVIÇO DE BANCO DE DADOS (POSTGRESQL)
+  # ============================================================================
+  db:
+    image: postgres:16-alpine
+    container_name: picpay_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: user_picpay
+      POSTGRES_PASSWORD: secret_password
+      POSTGRES_DB: picpay_db
+    ports:
+      - "5432:5432"
+    volumes:
+      # Mapeamento de volume nomeado para persistência de dados (ACID Durability)
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # Validação ativa de prontidão do SGBD antes de liberar conexões
+      test: ["CMD-SHELL", "pg_isready -U user_picpay -d picpay_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - picpay_net
+
+  # ============================================================================
+  # SERVIÇO DA APLICAÇÃO (GO API RESTFUL)
+  # ============================================================================
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: picpay_api
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Injeção de dependências de infraestrutura via variáveis de ambiente
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_USER=user_picpay
+      - DB_PASSWORD=secret_password
+      - DB_NAME=picpay_db
+      - SERVER_PORT=8080
+    depends_on:
+      db:
+        # Condicionamento de inicialização: a API só inicia se o DB estiver saudável
+        condition: service_healthy
+    networks:
+      - picpay_net
+
+# ==============================================================================
+# DECLARAÇÃO DE RECURSOS EXTERNOS (VOLUMES E REDES)
+# ==============================================================================
+volumes:
+  pgdata:
+    driver: local
+
+networks:
+  picpay_net:
+    driver: bridge
